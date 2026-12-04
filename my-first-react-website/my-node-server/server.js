@@ -67,18 +67,43 @@ app.get("/", async (req, res) => {
 });
 
 // Login (owner and staff)
-app.post("/api/auth/login", (req, res) => {
-  const { username, password } = req.body || {};
-  const user = users.find((u) => u.username === username);
+app.post("/api/auth/login", async (req, res) => {
+  try {
+    const { username, password } = req.body || {};
+    if (!username || !password) {
+      return res.status(400).json({ error: "Username and password are required" });
+    }
 
-  if (!user || !bcrypt.compareSync(password || "", user.passwordHash)) {
-    return res.status(401).json({ error: "Invalid credentials" });
+    const result = await pool.query(
+      "SELECT id, username, password_hash, role FROM users WHERE username = $1",
+      [String(username).trim()]
+    );
+    const user = result.rows[0];
+
+    if (!user) {
+      return res.status(401).json({ error: "Invalid credentials" });
+    }
+
+    const isMatch = await bcrypt.compare(String(password), user.password_hash);
+    if (!isMatch) {
+      return res.status(401).json({ error: "Invalid credentials" });
+    }
+
+    const token = jwt.sign(
+      { id: user.id, username: user.username, role: user.role },
+      SECRET,
+      { expiresIn: "8h" }
+    );
+
+    res.json({
+      token,
+      role: user.role,
+      username: user.username,
+    });
+  } catch (err) {
+    console.error("Login error:", err);
+    res.status(500).json({ error: "Failed to log in" });
   }
-
-  const token = jwt.sign({ username: user.username, role: user.role }, SECRET, {
-    expiresIn: "8h",
-  });
-  res.json({ token, role: user.role, username: user.username });
 });
 
 // Public: Get all menu items
