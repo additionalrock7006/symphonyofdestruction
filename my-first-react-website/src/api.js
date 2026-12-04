@@ -1,4 +1,4 @@
-export const API_URL =
+export const API_BASE_URL =
   import.meta.env.VITE_API_URL || "http://localhost:7001";
 
 export async function getMenu() {
