@@ -2,6 +2,30 @@ require("dotenv").config({ path: require("path").join(__dirname, ".env") });
 const fs = require("fs");
 const path = require("path");
 const { pool } = require("./db");
+const cors = require("cors");
+
+const allowedOrigins = [
+  "https://my-first-react-website-glibrxs3e-rivera-s-creativi-tea-website.vercel.app",
+  "https://my-first-react-website-l3l0yztv8-rivera-s-creativi-tea-website.vercel.app",
+  "https://my-first-react-website-alpha.vercel.app",
+  "http://localhost:5173",
+  "http://localhost:3000",
+];
+
+app.use(
+  cors({
+    origin: function (origin, callback) {
+      if (
+        !origin ||
+        allowedOrigins.includes(origin) ||
+        /^https:\/\/my-first-react-website[a-z0-9-]*\.vercel\.app$/i.test(origin)
+      ) {
+        return callback(null, true);
+      }
+      return callback(new Error("Not allowed by CORS"));
+    },
+  })
+);
 
 async function seedMenu() {
   const menuPath = path.join(__dirname, "menu.json");
