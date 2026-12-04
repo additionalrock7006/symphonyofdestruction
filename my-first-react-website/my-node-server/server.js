@@ -236,4 +236,35 @@ app.patch("/api/selections/:id", requireAuth, requireRole("owner", "staff"), asy
 // Staff & Owner: Delete a single order by ID
 app.delete("/api/selections/:id", requireAuth, requireRole("owner", "staff"), async (req, res) => {
   try {
-    const { id } = req.params
+    const { id } = req.params;
+    const deletedRes = await pool.query("DELETE FROM orders WHERE id = $1 RETURNING id", [id]);
+
+    if (deletedRes.rows.length === 0) {
+      return res.status(404).json({ message: "Order not found" });
+    }
+
+    res.json({ message: "Order deleted", id });
+  } catch (err) {
+    console.error("Failed to delete order:", err);
+    res.status(500).json({ message: "Failed to delete order" });
+  }
+});
+
+// Owner only: Clear all orders/selections
+app.delete("/api/selections", requireAuth, requireRole("owner"), async (req, res) => {
+  try {
+    await pool.query("DELETE FROM orders");
+    res.json({ message: "All selections cleared", orders: [] });
+  } catch (err) {
+    console.error("Failed to clear orders:", err);
+    res.status(500).json({ message: "Failed to clear selections" });
+  }
+});
+
+app.use("/api", (req, res) => {
+  res.status(404).json({ error: `API route not found: ${req.method} ${req.originalUrl}` });
+});
+
+app.listen(PORT, () => {
+  console.log(`Server running on http://localhost:${PORT}`);
+});
