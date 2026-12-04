@@ -5,6 +5,7 @@ const { pool } = require("./db");
 const cors = require("cors");
 
 const allowedOrigins = [
+  "https://my-first-react-website-qs0dmerov-rivera-s-creativi-tea-website.vercel.app",
   "https://my-first-react-website-glibrxs3e-rivera-s-creativi-tea-website.vercel.app",
   "https://my-first-react-website-l3l0yztv8-rivera-s-creativi-tea-website.vercel.app",
   "https://my-first-react-website-alpha.vercel.app",
@@ -12,20 +13,21 @@ const allowedOrigins = [
   "http://localhost:3000",
 ];
 
-app.use(
-  cors({
-    origin: function (origin, callback) {
-      if (
-        !origin ||
-        allowedOrigins.includes(origin) ||
-        /^https:\/\/my-first-react-website[a-z0-9-]*\.vercel\.app$/i.test(origin)
-      ) {
-        return callback(null, true);
-      }
-      return callback(new Error("Not allowed by CORS"));
-    },
-  })
-);
+const vercelPattern =
+  /^https:\/\/(my-first-react-website(-[a-z0-9-]+)?-rivera-s-creativi-tea-website|my-first-react-website[a-z0-9-]*)\.vercel\.app$/i;
+
+const corsOptions = {
+  origin(origin, callback) {
+    if (!origin || allowedOrigins.includes(origin) || vercelPattern.test(origin)) {
+      return callback(null, true);
+    }
+    return callback(null, false);
+  },
+  methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+  allowedHeaders: ["Content-Type", "Authorization"],
+};
+
+app.use(cors(corsOptions));
 
 async function seedMenu() {
   const menuPath = path.join(__dirname, "menu.json");
