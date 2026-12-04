@@ -5,27 +5,31 @@ const { pool } = require("./db");
 const cors = require("cors");
 
 const allowedOrigins = [
-  "https://my-first-react-website-qs0dmerov-rivera-s-creativi-tea-website.vercel.app",
-  "https://my-first-react-website-glibrxs3e-rivera-s-creativi-tea-website.vercel.app",
-  "https://my-first-react-website-l3l0yztv8-rivera-s-creativi-tea-website.vercel.app",
+  "https://my-first-react-website-kst4kbscm-rivera-s-creativi-tea-website.vercel.app",
   "https://my-first-react-website-alpha.vercel.app",
   "http://localhost:5173",
   "http://localhost:3000",
 ];
 
-const vercelPattern =
-  /^https:\/\/(my-first-react-website(-[a-z0-9-]+)?-rivera-s-creativi-tea-website|my-first-react-website[a-z0-9-]*)\.vercel\.app$/i;
+const vercelPreviewRegex =
+  /^https:\/\/my-first-react-website(-[a-z0-9-]+)?-rivera-s-creativi-tea-website\.vercel\.app$/i;
 
-const corsOptions = {
-  origin(origin, callback) {
-    if (!origin || allowedOrigins.includes(origin) || vercelPattern.test(origin)) {
-      return callback(null, true);
-    }
-    return callback(null, false);
-  },
-  methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-  allowedHeaders: ["Content-Type", "Authorization"],
-};
+app.use(
+  cors({
+    origin(origin, callback) {
+      if (
+        !origin ||
+        allowedOrigins.includes(origin) ||
+        vercelPreviewRegex.test(origin)
+      ) {
+        return callback(null, true);
+      }
+      return callback(null, false);
+    },
+    methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allowedHeaders: ["Content-Type", "Authorization"],
+  })
+);
 
 app.use(cors(corsOptions));
 
