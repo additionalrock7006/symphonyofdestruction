@@ -18,7 +18,7 @@ app.use(
   cors({
     origin: [
       "http://localhost:5173",
-      "https://creativitea-3mclztggu-rivera-s-creativi-tea-website.vercel.app",
+      "https://my-first-react-website-alpha.vercel.app",
     ],
     credentials: true,
   })
