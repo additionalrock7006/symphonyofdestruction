@@ -265,6 +265,31 @@ app.use("/api", (req, res) => {
   res.status(404).json({ error: `API route not found: ${req.method} ${req.originalUrl}` });
 });
 
+async function seedDefaultUsers() {
+  const defaults = [
+    {
+      username: process.env.OWNER_USERNAME || "owner",
+      password: process.env.OWNER_PASSWORD || "owner6767",
+      role: "owner",
+    },
+    {
+      username: process.env.STAFF_USERNAME || "staff",
+      password: process.env.STAFF_PASSWORD || "staff6767",
+      role: "staff",
+    },
+  ];
+
+  for (const account of defaults) {
+    const passwordHash = await bcrypt.hash(account.password, 10);
+    await pool.query(
+      `INSERT INTO users (username, password_hash, role)
+       VALUES ($1, $2, $3)
+       ON CONFLICT (username) DO NOTHING`,
+      [account.username, passwordHash, account.role]
+    );
+  }
+}
+
 app.listen(PORT, () => {
   console.log(`Server running on http://localhost:${PORT}`);
 });
