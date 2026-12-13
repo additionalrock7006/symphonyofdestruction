@@ -104,9 +104,8 @@ function Book() {
       >
         <Page pageClass="frontpage-cover">
           <h1 className="welcome-message">Welcome to</h1>
-          <h2 className="cafe-title">CREATIVITEA</h2>
           <img
-            src="/placeholder.png"
+            src="LogoCreativiTEA.webp"
             alt="CREATIVITEA logo"
             className="logo-or-mascot"
           />
