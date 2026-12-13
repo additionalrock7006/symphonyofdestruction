@@ -197,4 +197,121 @@ app.post("/api/selections", async (req, res) => {
     // Prevent ordering if item was marked sold out
     if (itemId) {
       const menuCheck = await pool.query(
-        "SELECT is_sold_out FROM menu
+        "SELECT is_sold_out FROM menu_items WHERE id = $1",
+        [itemId]
+      );
+      if (menuCheck.rows[0]?.is_sold_out) {
+        return res
+          .status(409)
+          .json({ message: `"${itemName}" is currently sold out.` });
+      }
+    }
+
+    const id = `ord_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    const createdAt = new Date().toISOString();
+
+    const insertRes = await pool.query(
+      `INSERT INTO orders
+        (id, item_id, item_name, category, selections, unit_price, quantity, total_price, notes, customer_name, completed, created_at)
+       VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7, $8, $9, $10, FALSE, $11)
+       RETURNING *`,
+      [
+        id,
+        itemId ? String(itemId) : null,
+        String(itemName),
+        category || null,
+        JSON.stringify(selections || {}),
+        Number(unitPrice) || 0,
+        Number(quantity) || 1,
+        Number(totalPrice) || 0,
+        notes || "",
+        customerName || "",
+        createdAt,
+      ]
+    );
+
+    const order = mapOrderRow(insertRes.rows[0]);
+    res.status(201).json({ message: "Order received", order });
+  } catch (err) {
+    console.error("Failed to save order:", err);
+    res.status(500).json({ message: "Failed to save order" });
+  }
+});
+
+// Staff & Owner: View incoming orders / transactions
+app.get("/api/selections", requireAuth, requireRole("owner", "staff"), async (req, res) => {
+  try {
+    const result = await pool.query("SELECT * FROM orders ORDER BY created_at DESC");
+    res.json(result.rows.map(mapOrderRow));
+  } catch (err) {
+    console.error("Failed to read orders:", err);
+    res.status(500).json({ message: "Failed to load orders" });
+  }
+});
+
+// Staff & Owner: Toggle or update order completion status
+app.patch("/api/selections/:id", requireAuth, requireRole("owner", "staff"), async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { completed } = req.body || {};
+
+    const existingRes = await pool.query("SELECT * FROM orders WHERE id = $1", [id]);
+    if (existingRes.rows.length === 0) {
+      return res.status(404).json({ message: "Order not found" });
+    }
+
+    const current = existingRes.rows[0];
+    const nextCompleted =
+      completed !== undefined ? Boolean(completed) : !Boolean(current.completed);
+    const completedAt = nextCompleted ? new Date().toISOString() : null;
+
+    const updatedRes = await pool.query(
+      `UPDATE orders
+       SET completed = $1, completed_at = $2
+       WHERE id = $3
+       RETURNING *`,
+      [nextCompleted, completedAt, id]
+    );
+
+    res.json(mapOrderRow(updatedRes.rows[0]));
+  } catch (err) {
+    console.error("Failed to update order:", err);
+    res.status(500).json({ message: "Failed to update order" });
+  }
+});
+
+// Staff & Owner: Delete a single order by ID
+app.delete("/api/selections/:id", requireAuth, requireRole("owner", "staff"), async (req, res) => {
+  try {
+    const { id } = req.params;
+    const deletedRes = await pool.query("DELETE FROM orders WHERE id = $1 RETURNING id", [id]);
+
+    if (deletedRes.rows.length === 0) {
+      return res.status(404).json({ message: "Order not found" });
+    }
+
+    res.json({ message: "Order deleted", id });
+  } catch (err) {
+    console.error("Failed to delete order:", err);
+    res.status(500).json({ message: "Failed to delete order" });
+  }
+});
+
+// Owner only: Clear all orders/selections
+app.delete("/api/selections", requireAuth, requireRole("owner"), async (req, res) => {
+  try {
+    await pool.query("DELETE FROM orders");
+    res.json({ message: "All selections cleared", orders: [] });
+  } catch (err) {
+    console.error("Failed to clear orders:", err);
+    res.status(500).json({ message: "Failed to clear selections" });
+  }
+});
+
+app.use("/api", (req, res) => {
+  res.status(404).json({ error: `API route not found: ${req.method} ${req.originalUrl}` });
+});
+
+app.listen(PORT, () => {
+  console.log(`Server running on http://localhost:${PORT}`);
+});
