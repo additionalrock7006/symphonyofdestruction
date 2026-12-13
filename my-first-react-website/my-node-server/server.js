@@ -118,10 +118,11 @@ app.get("/api/menu", async (req, res) => {
 });
 
 // Owner only: Update menu item & price
+// Owner only: Update menu item, price, & sold-out status
 app.put("/api/menu/:id", requireAuth, requireRole("owner"), async (req, res) => {
   try {
     const { id } = req.params;
-    const { name, category, basePrice, optionGroups } = req.body || {};
+    const { name, category, basePrice, optionGroups, soldOut } = req.body || {};
 
     if (basePrice !== undefined) {
       const parsedPrice = Number(basePrice);
@@ -143,16 +144,26 @@ app.put("/api/menu/:id", requireAuth, requireRole("owner"), async (req, res) => 
     const nextOptionGroups = Array.isArray(optionGroups)
       ? optionGroups
       : current.option_groups;
+    const nextSoldOut =
+      soldOut !== undefined ? Boolean(soldOut) : Boolean(current.is_sold_out);
 
     const updatedRes = await pool.query(
       `UPDATE menu_items
        SET name = $1,
            category = $2,
            base_price = $3,
-           option_groups = $4::jsonb
-       WHERE id = $5
+           option_groups = $4::jsonb,
+           is_sold_out = $5
+       WHERE id = $6
        RETURNING *`,
-      [nextName, nextCategory, nextBasePrice, JSON.stringify(nextOptionGroups), id]
+      [
+        nextName,
+        nextCategory,
+        nextBasePrice,
+        JSON.stringify(nextOptionGroups),
+        nextSoldOut,
+        id,
+      ]
     );
 
     res.json(mapMenuRow(updatedRes.rows[0]));
@@ -185,6 +196,19 @@ app.post("/api/selections", async (req, res) => {
       return res.status(400).json({ message: "itemName is required" });
     }
 
+    // Prevent ordering if item was marked sold out
+    if (itemId) {
+      const menuCheck = await pool.query(
+        "SELECT is_sold_out FROM menu_items WHERE id = $1",
+        [itemId]
+      );
+      if (menuCheck.rows[0]?.is_sold_out) {
+        return res
+          .status(409)
+          .json({ message: `"${itemName}" is currently sold out.` });
+      }
+    }
+
     const id = `ord_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
     const createdAt = new Date().toISOString();
 
@@ -213,48 +237,6 @@ app.post("/api/selections", async (req, res) => {
   } catch (err) {
     console.error("Failed to save order:", err);
     res.status(500).json({ message: "Failed to save order" });
-  }
-});
-
-// Staff & Owner: View incoming orders / transactions
-app.get("/api/selections", requireAuth, requireRole("owner", "staff"), async (req, res) => {
-  try {
-    const result = await pool.query("SELECT * FROM orders ORDER BY created_at DESC");
-    res.json(result.rows.map(mapOrderRow));
-  } catch (err) {
-    console.error("Failed to read orders:", err);
-    res.status(500).json({ message: "Failed to load orders" });
-  }
-});
-
-// Staff & Owner: Toggle or update order completion status
-app.patch("/api/selections/:id", requireAuth, requireRole("owner", "staff"), async (req, res) => {
-  try {
-    const { id } = req.params;
-    const { completed } = req.body || {};
-
-    const existingRes = await pool.query("SELECT * FROM orders WHERE id = $1", [id]);
-    if (existingRes.rows.length === 0) {
-      return res.status(404).json({ message: "Order not found" });
-    }
-
-    const current = existingRes.rows[0];
-    const nextCompleted =
-      completed !== undefined ? Boolean(completed) : !Boolean(current.completed);
-    const completedAt = nextCompleted ? new Date().toISOString() : null;
-
-    const updatedRes = await pool.query(
-      `UPDATE orders
-       SET completed = $1, completed_at = $2
-       WHERE id = $3
-       RETURNING *`,
-      [nextCompleted, completedAt, id]
-    );
-
-    res.json(mapOrderRow(updatedRes.rows[0]));
-  } catch (err) {
-    console.error("Failed to update order:", err);
-    res.status(500).json({ message: "Failed to update order" });
   }
 });
 
