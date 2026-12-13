@@ -4,6 +4,7 @@ import Book from "./Book.jsx";
 import OwnerPage from "./OwnerPage.jsx";
 import LoginPage from "./Login.jsx";
 import StaffPage from "./StaffPage.jsx";
+import Review from "./Review.jsx";
 
 function RequireRole({ allowed, children }) {
   const token = localStorage.getItem("token");
@@ -16,6 +17,7 @@ function RequireRole({ allowed, children }) {
 
 function App() {
   return (
+    <Review/>
     <CartProvider>
       <BrowserRouter>
         <Routes>
