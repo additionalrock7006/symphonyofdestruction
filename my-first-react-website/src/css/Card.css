@@ -43,3 +43,32 @@
   width: 100%;
   max-width: 250px;
 }
+
+.card {
+  position: relative;
+}
+
+.card-sold-out .product-photo {
+  filter: grayscale(100%);
+  opacity: 0.55;
+}
+
+.sold-out-badge {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  background-color: #d9383a;
+  color: #fff;
+  font-size: 0.75rem;
+  font-weight: 700;
+  padding: 4px 10px;
+  border-radius: 999px;
+  text-transform: uppercase;
+  z-index: 2;
+}
+
+.add-button:disabled {
+  background-color: #9ca3af;
+  cursor: not-allowed;
+  opacity: 0.75;
+}
