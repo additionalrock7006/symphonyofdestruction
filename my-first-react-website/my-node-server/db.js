@@ -19,6 +19,7 @@ function mapMenuRow(row) {
     image: row.image,
     ...(row.description ? { desc: row.description } : {}),
     optionGroups: Array.isArray(row.option_groups) ? row.option_groups : [],
+    soldOut: Boolean(row.is_sold_out),
   };
 }
 
