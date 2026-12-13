@@ -46,7 +46,13 @@ function OwnerPage() {
   useEffect(() => {
     fetch(`${API_BASE_URL}/api/menu`)
       .then((res) => res.json())
-      .then((data) => setMenuItems(Array.isArray(data) ? data : []))
+      .then((data) =>
+        setMenuItems(
+          Array.isArray(data)
+            ? data.map((item) => ({ ...item, soldOut: Boolean(item.soldOut) }))
+            : []
+        )
+      )
       .catch((err) =>
         setStatus({ message: `Menu error: ${err.message}`, type: "error" })
       );
@@ -58,6 +64,14 @@ function OwnerPage() {
     setMenuItems((prev) =>
       prev.map((item) =>
         item.id === id ? { ...item, basePrice: newPrice } : item
+      )
+    );
+  }
+
+  function handleSoldOutToggle(id) {
+    setMenuItems((prev) =>
+      prev.map((item) =>
+        item.id === id ? { ...item, soldOut: !item.soldOut } : item
       )
     );
   }
@@ -92,6 +106,7 @@ function OwnerPage() {
           name: item.name,
           category: item.category,
           basePrice: parsedPrice,
+          soldOut: Boolean(item.soldOut),
         }),
       });
 
@@ -105,11 +120,14 @@ function OwnerPage() {
         throw new Error(data.error || data.message || "Failed to update");
       }
 
+      const normalized = { ...data, soldOut: Boolean(data.soldOut) };
       setMenuItems((prev) =>
-        prev.map((entry) => (entry.id === item.id ? data : entry))
+        prev.map((entry) => (entry.id === item.id ? normalized : entry))
       );
       setStatus({
-        message: `Updated "${data.name}" to ₱${Number(data.basePrice).toFixed(2)}`,
+        message: `Updated "${normalized.name}" — ₱${Number(
+          normalized.basePrice
+        ).toFixed(2)} (${normalized.soldOut ? "Sold Out" : "Available"})`,
         type: "success",
       });
     } catch (err) {
@@ -153,6 +171,7 @@ function OwnerPage() {
   }
 
   const completedOrders = selections.filter((s) => s.completed).length;
+  const soldOutCount = menuItems.filter((item) => item.soldOut).length;
 
   return (
     <div className="owner-dashboard">
@@ -160,7 +179,7 @@ function OwnerPage() {
         <div>
           <h2>Owner & Manager Portal</h2>
           <p className="owner-subtitle">
-            Manage menu pricing and monitor live store transactions
+            Manage menu pricing, availability, and live store transactions
           </p>
         </div>
 
@@ -194,6 +213,10 @@ function OwnerPage() {
           <span className="metric-value">{menuItems.length}</span>
         </div>
         <div className="metric-card">
+          <span className="metric-label">Sold Out</span>
+          <span className="metric-value">{soldOutCount}</span>
+        </div>
+        <div className="metric-card">
           <span className="metric-label">Total Orders</span>
           <span className="metric-value">{selections.length}</span>
         </div>
@@ -206,9 +229,9 @@ function OwnerPage() {
       <section className="owner-card">
         <div className="card-header">
           <div>
-            <h3>Menu Pricing</h3>
+            <h3>Menu Pricing & Availability</h3>
             <p className="card-desc">
-              Adjust base prices and save changes directly to the live menu.
+              Adjust base prices or mark items sold out, then save changes.
             </p>
           </div>
         </div>
@@ -220,19 +243,23 @@ function OwnerPage() {
                 <th>Item Name</th>
                 <th>Category</th>
                 <th>Base Price</th>
+                <th>Availability</th>
                 <th className="text-right">Action</th>
               </tr>
             </thead>
             <tbody>
               {menuItems.length === 0 ? (
                 <tr>
-                  <td colSpan="4" className="empty-table-cell">
+                  <td colSpan="5" className="empty-table-cell">
                     No menu items found.
                   </td>
                 </tr>
               ) : (
                 menuItems.map((item) => (
-                  <tr key={item.id}>
+                  <tr
+                    key={item.id}
+                    className={item.soldOut ? "row-sold-out" : ""}
+                  >
                     <td className="item-name-cell">{item.name}</td>
                     <td>
                       <span className="category-pill">
@@ -253,6 +280,16 @@ function OwnerPage() {
                           }
                         />
                       </div>
+                    </td>
+                    <td>
+                      <label className="sold-out-toggle">
+                        <input
+                          type="checkbox"
+                          checked={Boolean(item.soldOut)}
+                          onChange={() => handleSoldOutToggle(item.id)}
+                        />
+                        <span>{item.soldOut ? "Sold Out" : "Available"}</span>
+                      </label>
                     </td>
                     <td className="text-right">
                       <button
