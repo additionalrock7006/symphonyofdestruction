@@ -42,18 +42,17 @@ app.use(
 );
 app.use(express.json());
 
-const users = [
-  {
-    username: process.env.OWNER_USERNAME || "owner",
-    passwordHash: bcrypt.hashSync(process.env.OWNER_PASSWORD || "owner6767", 10),
-    role: "owner",
-  },
-  {
-    username: process.env.STAFF_USERNAME || "staff",
-    passwordHash: bcrypt.hashSync(process.env.STAFF_PASSWORD || "staff6767", 10),
-    role: "staff",
-  },
-];
+// Ensure is_sold_out column exists on startup
+async function ensureSoldOutColumn() {
+  try {
+    await pool.query(
+      "ALTER TABLE menu_items ADD COLUMN IF NOT EXISTS is_sold_out BOOLEAN NOT NULL DEFAULT FALSE"
+    );
+  } catch (err) {
+    console.error("Failed to ensure is_sold_out column:", err);
+  }
+}
+ensureSoldOutColumn();
 
 // Health check + DB check
 app.get("/", async (req, res) => {
@@ -117,7 +116,6 @@ app.get("/api/menu", async (req, res) => {
   }
 });
 
-// Owner only: Update menu item & price
 // Owner only: Update menu item, price, & sold-out status
 app.put("/api/menu/:id", requireAuth, requireRole("owner"), async (req, res) => {
   try {
@@ -199,104 +197,4 @@ app.post("/api/selections", async (req, res) => {
     // Prevent ordering if item was marked sold out
     if (itemId) {
       const menuCheck = await pool.query(
-        "SELECT is_sold_out FROM menu_items WHERE id = $1",
-        [itemId]
-      );
-      if (menuCheck.rows[0]?.is_sold_out) {
-        return res
-          .status(409)
-          .json({ message: `"${itemName}" is currently sold out.` });
-      }
-    }
-
-    const id = `ord_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
-    const createdAt = new Date().toISOString();
-
-    const insertRes = await pool.query(
-      `INSERT INTO orders
-        (id, item_id, item_name, category, selections, unit_price, quantity, total_price, notes, customer_name, completed, created_at)
-       VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7, $8, $9, $10, FALSE, $11)
-       RETURNING *`,
-      [
-        id,
-        itemId ? String(itemId) : null,
-        String(itemName),
-        category || null,
-        JSON.stringify(selections || {}),
-        Number(unitPrice) || 0,
-        Number(quantity) || 1,
-        Number(totalPrice) || 0,
-        notes || "",
-        customerName || "",
-        createdAt,
-      ]
-    );
-
-    const order = mapOrderRow(insertRes.rows[0]);
-    res.status(201).json({ message: "Order received", order });
-  } catch (err) {
-    console.error("Failed to save order:", err);
-    res.status(500).json({ message: "Failed to save order" });
-  }
-});
-
-// Staff & Owner: Delete a single order by ID
-app.delete("/api/selections/:id", requireAuth, requireRole("owner", "staff"), async (req, res) => {
-  try {
-    const { id } = req.params;
-    const deletedRes = await pool.query("DELETE FROM orders WHERE id = $1 RETURNING id", [id]);
-
-    if (deletedRes.rows.length === 0) {
-      return res.status(404).json({ message: "Order not found" });
-    }
-
-    res.json({ message: "Order deleted", id });
-  } catch (err) {
-    console.error("Failed to delete order:", err);
-    res.status(500).json({ message: "Failed to delete order" });
-  }
-});
-
-// Owner only: Clear all orders/selections
-app.delete("/api/selections", requireAuth, requireRole("owner"), async (req, res) => {
-  try {
-    await pool.query("DELETE FROM orders");
-    res.json({ message: "All selections cleared", orders: [] });
-  } catch (err) {
-    console.error("Failed to clear orders:", err);
-    res.status(500).json({ message: "Failed to clear selections" });
-  }
-});
-
-app.use("/api", (req, res) => {
-  res.status(404).json({ error: `API route not found: ${req.method} ${req.originalUrl}` });
-});
-
-async function seedDefaultUsers() {
-  const defaults = [
-    {
-      username: process.env.OWNER_USERNAME || "owner",
-      password: process.env.OWNER_PASSWORD || "owner6767",
-      role: "owner",
-    },
-    {
-      username: process.env.STAFF_USERNAME || "staff",
-      password: process.env.STAFF_PASSWORD || "staff6767",
-      role: "staff",
-    },
-  ];
-
-  for (const account of defaults) {
-    const passwordHash = await bcrypt.hash(account.password, 10);
-    await pool.query(
-      `INSERT INTO users (username, password_hash, role)
-       VALUES ($1, $2, $3)
-       ON CONFLICT (username) DO NOTHING`,
-      [account.username, passwordHash, account.role]
-    );
-  }
-}
-
-app.listen(PORT, () => {
-  console.log(`Server running on http://localhost:${PORT}`);
-});
+        "SELECT is_sold_out FROM menu
