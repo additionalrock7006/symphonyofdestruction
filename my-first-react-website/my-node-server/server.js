@@ -444,10 +444,10 @@ const mailer = nodemailer.createTransport({
 
 function escapeHtml(str = "") {
   return String(str)
-    .replace(/&/g, "&")
-    .replace(/</g, "<")
-    .replace(/>/g, ">")
-    .replace(/"/g, """);
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
 }
 
 app.post("/api/orders/receipt", async (req, res) => {
