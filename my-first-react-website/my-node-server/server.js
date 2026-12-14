@@ -314,4 +314,120 @@ app.patch("/api/selections/:id", requireAuth, requireRole("owner", "staff"), asy
 app.delete("/api/selections/:id", requireAuth, requireRole("owner", "staff"), async (req, res) => {
   try {
     const { id } = req.params;
-    const deletedRes = await pool
+    const deletedRes = await pool.query("DELETE FROM orders WHERE id = $1 RETURNING id", [id]);
+
+    if (deletedRes.rows.length === 0) {
+      return res.status(404).json({ message: "Order not found" });
+    }
+
+    res.json({ message: "Order deleted", id });
+  } catch (err) {
+    console.error("Failed to delete order:", err);
+    res.status(500).json({ message: "Failed to delete order" });
+  }
+});
+
+// Owner only: Clear all orders/selections
+app.delete("/api/selections", requireAuth, requireRole("owner"), async (req, res) => {
+  try {
+    await pool.query("DELETE FROM orders");
+    res.json({ message: "All selections cleared", orders: [] });
+  } catch (err) {
+    console.error("Failed to clear orders:", err);
+    res.status(500).json({ message: "Failed to clear selections" });
+  }
+});
+
+// Public: Get all reviews (including owner replies)
+app.get("/api/reviews", async (req, res) => {
+  try {
+    const result = await pool.query(
+      "SELECT * FROM reviews ORDER BY created_at DESC"
+    );
+    res.json(result.rows.map(mapReviewRow));
+  } catch (err) {
+    console.error("Failed to fetch reviews:", err);
+    res.status(500).json({ message: "Failed to load reviews" });
+  }
+});
+
+// Public: Customer submits a review
+app.post("/api/reviews", async (req, res) => {
+  try {
+    const { rating, comment } = req.body || {};
+    const parsedRating = Number(rating);
+
+    if (Number.isNaN(parsedRating) || parsedRating < 0.5 || parsedRating > 5) {
+      return res
+        .status(400)
+        .json({ message: "Rating must be between 0.5 and 5" });
+    }
+
+    const id = `rev_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    const createdAt = new Date().toISOString();
+    const cleanComment = typeof comment === "string" ? comment.trim() : "";
+
+    const insertRes = await pool.query(
+      `INSERT INTO reviews (id, rating, comment, owner_reply, created_at)
+       VALUES ($1, $2, $3, '', $4)
+       RETURNING *`,
+      [id, parsedRating, cleanComment, createdAt]
+    );
+
+    const review = mapReviewRow(insertRes.rows[0]);
+    res.status(201).json({ message: "Review submitted", review });
+  } catch (err) {
+    console.error("Failed to save review:", err);
+    res.status(500).json({ message: "Failed to submit review" });
+  }
+});
+
+// Owner only: Respond to or update a review reply
+app.put(
+  "/api/reviews/:id/reply",
+  requireAuth,
+  requireRole("owner"),
+  async (req, res) => {
+    try {
+      const { id } = req.params;
+      const { ownerReply } = req.body || {};
+      const trimmedReply =
+        typeof ownerReply === "string" ? ownerReply.trim() : "";
+
+      if (!trimmedReply) {
+        return res.status(400).json({ message: "Reply cannot be empty" });
+      }
+
+      const existingRes = await pool.query(
+        "SELECT * FROM reviews WHERE id = $1",
+        [id]
+      );
+      if (existingRes.rows.length === 0) {
+        return res.status(404).json({ message: "Review not found" });
+      }
+
+      const repliedAt = new Date().toISOString();
+      const updatedRes = await pool.query(
+        `UPDATE reviews
+         SET owner_reply = $1, replied_at = $2
+         WHERE id = $3
+         RETURNING *`,
+        [trimmedReply, repliedAt, id]
+      );
+
+      res.json(mapReviewRow(updatedRes.rows[0]));
+    } catch (err) {
+      console.error("Failed to save review reply:", err);
+      res.status(500).json({ message: "Failed to save reply" });
+    }
+  }
+);
+
+// Catch-all 404 for unknown /api routes (must stay after all valid /api routes)
+app.use("/api", (req, res) => {
+  res.status(404).json({ error: `API route not found: ${req.method} ${req.originalUrl}` });
+});
+
+app.listen(PORT, () => {
+  console.log(`Server running on http://localhost:${PORT}`);
+});
