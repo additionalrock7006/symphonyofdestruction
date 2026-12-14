@@ -10,7 +10,10 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@emotion/react": "^11.14.0",
+    "@emotion/styled": "^11.14.1",
     "@gullabs/react-flipbook": "^3.2.2",
+    "@mui/material": "^9.6.0",
     "@vuvandinh203/react-flipbook": "^1.0.2",
     "bcrypt": "^6.0.0",
     "bcryptjs": "^3.0.3",
@@ -32,6 +35,9 @@
     "vite": "^8.3.5"
   },
   "allowScripts": {
-    "pg@8.23.1": true
+    "pg@8.23.1": true,
+    "@mui/material@9.6.0": true,
+    "@emotion/react@11.14.0": true,
+    "@emotion/styled@11.14.1": true
   }
 }
