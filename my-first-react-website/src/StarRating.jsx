@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import Rating from '@mui/material/Rating';
 import Dialog from '@mui/material/Dialog';
 import DialogTitle from '@mui/material/DialogTitle';
@@ -10,6 +10,7 @@ import Stack from '@mui/material/Stack';
 import Box from '@mui/material/Box';
 import Typography from '@mui/material/Typography';
 import Divider from '@mui/material/Divider';
+import { API_BASE_URL } from './api.js';
 
 export default function StarRating() {
   const [reviews, setReviews] = useState([]);
@@ -18,47 +19,80 @@ export default function StarRating() {
 
   const [value, setValue] = useState(0);
   const [comment, setComment] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    fetch(`${API_BASE_URL}/api/reviews`)
+      .then((res) => res.json())
+      .then((data) => setReviews(Array.isArray(data) ? data : []))
+      .catch((err) => console.error('Failed to load reviews:', err));
+  }, []);
 
   const handleCloseWrite = () => {
     setWriteOpen(false);
     setValue(0);
     setComment('');
+    setError('');
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
 
-    const newReview = {
-      id: Date.now(),
-      rating: value,
-      comment: comment.trim(),
-      createdAt: new Date().toLocaleString(),
-    };
+    if (value < 0.5) {
+      setError('Please select a star rating before submitting.');
+      return;
+    }
 
-    console.log('Submitted review:', newReview);
-    setReviews((prev) => [newReview, ...prev]);
-    handleCloseWrite();
+    setSubmitting(true);
+    setError('');
+
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/reviews`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          rating: value,
+          comment: comment.trim(),
+        }),
+      });
+
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.message || 'Failed to submit review');
+      }
+
+      console.log('Submitted review:', data.review);
+      if (data.review) {
+        setReviews((prev) => [data.review, ...prev]);
+      }
+      handleCloseWrite();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
     <>
-<Stack
-  direction="row"
-  spacing={2}
-  sx={{
-    position: 'sticky',
-    top: 24,
-    ml: 4,
-    zIndex: 10, 
-  }}
->
-  <Button variant="contained" onClick={() => setWriteOpen(true)}>
-    Leave a Review
-  </Button>
-  <Button variant="outlined" onClick={() => setListOpen(true)}>
-    View Reviews ({reviews.length})
-  </Button>
-</Stack>
+      <Stack
+        direction="row"
+        spacing={2}
+        sx={{
+          position: 'sticky',
+          top: 24,
+          ml: 4,
+          zIndex: 10,
+        }}
+      >
+        <Button variant="contained" onClick={() => setWriteOpen(true)}>
+          Leave a Review
+        </Button>
+        <Button variant="outlined" onClick={() => setListOpen(true)}>
+          View Reviews ({reviews.length})
+        </Button>
+      </Stack>
 
       {/* Modal 1: Submit a Review */}
       <Dialog open={writeOpen} onClose={handleCloseWrite} fullWidth maxWidth="xs">
@@ -71,7 +105,10 @@ export default function StarRating() {
               value={value}
               precision={0.5}
               size="large"
-              onChange={(_, newValue) => setValue(newValue ?? 0)}
+              onChange={(_, newValue) => {
+                setValue(newValue ?? 0);
+                if (error) setError('');
+              }}
             />
 
             <TextField
@@ -83,18 +120,26 @@ export default function StarRating() {
               value={comment}
               onChange={(e) => setComment(e.target.value)}
             />
+
+            {error && (
+              <Typography color="error" variant="body2" sx={{ mt: 1 }}>
+                {error}
+              </Typography>
+            )}
           </DialogContent>
 
           <DialogActions>
-            <Button onClick={handleCloseWrite}>Cancel</Button>
-            <Button type="submit" variant="contained">
-              Submit Review
+            <Button onClick={handleCloseWrite} disabled={submitting}>
+              Cancel
+            </Button>
+            <Button type="submit" variant="contained" disabled={submitting}>
+              {submitting ? 'Submitting...' : 'Submit Review'}
             </Button>
           </DialogActions>
         </form>
       </Dialog>
 
-      {/* Modal 2: View All Reviews */}
+      {/* Modal 2: View All Reviews + Owner Replies */}
       <Dialog
         open={listOpen}
         onClose={() => setListOpen(false)}
@@ -118,13 +163,15 @@ export default function StarRating() {
                     alignItems="center"
                   >
                     <Rating
-                      value={review.rating}
+                      value={Number(review.rating) || 0}
                       precision={0.5}
                       readOnly
                       size="small"
                     />
                     <Typography variant="caption" color="text.secondary">
-                      {review.createdAt}
+                      {review.createdAt
+                        ? new Date(review.createdAt).toLocaleString()
+                        : ''}
                     </Typography>
                   </Stack>
 
@@ -132,6 +179,27 @@ export default function StarRating() {
                     <Typography variant="body2" sx={{ mt: 0.5 }}>
                       {review.comment}
                     </Typography>
+                  )}
+
+                  {review.ownerReply && (
+                    <Box
+                      sx={{
+                        mt: 1,
+                        pl: 1.5,
+                        py: 0.5,
+                        borderLeft: '3px solid',
+                        borderColor: 'primary.main',
+                        bgcolor: 'action.hover',
+                        borderRadius: '0 4px 4px 0',
+                      }}
+                    >
+                      <Typography variant="caption" fontWeight={700} display="block">
+                        Owner Response
+                      </Typography>
+                      <Typography variant="body2" color="text.secondary">
+                        {review.ownerReply}
+                      </Typography>
+                    </Box>
                   )}
                 </Box>
               ))}
