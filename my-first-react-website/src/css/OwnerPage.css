@@ -321,3 +321,49 @@
   opacity: 0.45;
   cursor: not-allowed;
 }
+
+.reviews-list {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.review-item {
+  border: 1px solid #e2e8f0;
+  border-radius: 8px;
+  padding: 14px;
+}
+
+.review-meta {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  font-size: 0.85rem;
+  color: #64748b;
+}
+
+.review-comment {
+  margin: 8px 0;
+}
+
+.owner-reply-display {
+  margin: 8px 0;
+  padding: 8px 12px;
+  background-color: #f8fafc;
+  border-left: 3px solid #0f766e;
+  border-radius: 4px;
+}
+
+.reply-form {
+  display: flex;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.reply-input {
+  flex: 1;
+  padding: 8px 10px;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+}
