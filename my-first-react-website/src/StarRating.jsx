@@ -42,7 +42,16 @@ export default function StarRating() {
 
   return (
     <>
-<Stack direction="row" spacing={2} sx={{ position: 'sticky', mt: 3, ml: 4, zIndex: 10 }}>
+<Stack
+  direction="row"
+  spacing={2}
+  sx={{
+    position: 'sticky',
+    top: 24, // Pins 24px from the top of the viewport when scrolling
+    ml: 4,
+    zIndex: 10, // Keeps buttons above page content while scrolling
+  }}
+>
   <Button variant="contained" onClick={() => setWriteOpen(true)}>
     Leave a Review
   </Button>
