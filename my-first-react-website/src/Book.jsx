@@ -139,6 +139,8 @@ function Book() {
         <Page pageClass="backpage-cover">
           <h2 className="gratitude">Thank you for choosing</h2>
           <h2 className="cafe-name">CREATIVITEA!</h2>
+          <h3>Contact Us:</h3>
+          <h3>Email: cafecreativitea@gmail.com</h3>
         </Page>
       </HTMLFlipBook>
 
