@@ -42,14 +42,14 @@ export default function StarRating() {
 
   return (
     <>
-      <Stack direction="row" spacing={2}>
-        <Button variant="contained" onClick={() => setWriteOpen(true)}>
-          Leave a Review
-        </Button>
-        <Button variant="outlined" onClick={() => setListOpen(true)}>
-          View Reviews ({reviews.length})
-        </Button>
-      </Stack>
+<Stack direction="row" spacing={2} sx={{ mt: 6 }}>
+  <Button variant="contained" onClick={() => setWriteOpen(true)}>
+    Leave a Review
+  </Button>
+  <Button variant="outlined" onClick={() => setListOpen(true)}>
+    View Reviews ({reviews.length})
+  </Button>
+</Stack>
 
       {/* Modal 1: Submit a Review */}
       <Dialog open={writeOpen} onClose={handleCloseWrite} fullWidth maxWidth="xs">
