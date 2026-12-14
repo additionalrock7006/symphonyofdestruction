@@ -1,11 +1,15 @@
 import { useState, useEffect, useCallback } from "react";
 import { Link, useNavigate } from "react-router-dom";
+import Rating from "@mui/material/Rating";
 import "./css/OwnerPage.css";
 import { API_BASE_URL } from "./api.js";
 
 function OwnerPage() {
   const [menuItems, setMenuItems] = useState([]);
   const [selections, setSelections] = useState([]);
+  const [reviews, setReviews] = useState([]);
+  const [replyDrafts, setReplyDrafts] = useState({});
+  const [replyingId, setReplyingId] = useState(null);
   const [status, setStatus] = useState({ message: "", type: "" });
   const [savingId, setSavingId] = useState(null);
   const navigate = useNavigate();
@@ -43,6 +47,46 @@ function OwnerPage() {
     }
   }, [handleAuthFailure]);
 
+  const loadReviews = useCallback(async () => {
+    const token = localStorage.getItem("token");
+    if (!token) {
+      handleAuthFailure();
+      return;
+    }
+
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/reviews`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+
+      if (res.status === 401 || res.status === 403) {
+        handleAuthFailure();
+        return;
+      }
+
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || data.message || "Failed to load reviews");
+      }
+
+      const list = Array.isArray(data) ? data : [];
+      setReviews(list);
+
+      // Pre-fill drafts if editing an existing owner reply
+      setReplyDrafts((prev) => {
+        const next = { ...prev };
+        for (const rev of list) {
+          if (next[rev.id] === undefined) {
+            next[rev.id] = rev.ownerReply || "";
+          }
+        }
+        return next;
+      });
+    } catch (err) {
+      setStatus({ message: `Reviews error: ${err.message}`, type: "error" });
+    }
+  }, [handleAuthFailure]);
+
   useEffect(() => {
     fetch(`${API_BASE_URL}/api/menu`)
       .then((res) => res.json())
@@ -58,7 +102,75 @@ function OwnerPage() {
       );
 
     loadSelections();
-  }, [loadSelections]);
+    loadReviews();
+  }, [loadSelections, loadReviews]);
+
+  function handleReplyDraftChange(reviewId, text) {
+    setReplyDrafts((prev) => ({
+      ...prev,
+      [reviewId]: text,
+    }));
+  }
+
+  async function handleReplySubmit(e, reviewId) {
+    e.preventDefault();
+    const token = localStorage.getItem("token");
+    if (!token) {
+      handleAuthFailure();
+      return;
+    }
+
+    const trimmedReply = (replyDrafts[reviewId] || "").trim();
+    if (!trimmedReply) {
+      setStatus({
+        message: "Please write a reply before posting.",
+        type: "error",
+      });
+      return;
+    }
+
+    setReplyingId(reviewId);
+    setStatus({ message: "", type: "" });
+
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/reviews/${reviewId}/reply`, {
+        method: "PUT", // or "POST" / "PATCH" depending on your backend
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ ownerReply: trimmedReply }),
+      });
+
+      if (res.status === 401 || res.status === 403) {
+        handleAuthFailure();
+        return;
+      }
+
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || data.message || "Failed to save reply");
+      }
+
+      setReviews((prev) =>
+        prev.map((rev) =>
+          rev.id === reviewId
+            ? {
+                ...rev,
+                ownerReply: data.ownerReply ?? trimmedReply,
+                repliedAt: data.repliedAt ?? new Date().toLocaleString(),
+              }
+            : rev
+        )
+      );
+
+      setStatus({ message: "Owner reply saved.", type: "success" });
+    } catch (err) {
+      setStatus({ message: `Reply error: ${err.message}`, type: "error" });
+    } finally {
+      setReplyingId(null);
+    }
+  }
 
   function handlePriceChange(id, newPrice) {
     setMenuItems((prev) =>
@@ -337,6 +449,81 @@ function OwnerPage() {
             </button>
           </div>
         </div>
+      </section>
+
+      <section className="owner-card">
+        <div className="card-header card-header-flex">
+          <div>
+            <h3>Customer Reviews</h3>
+            <p className="card-desc">
+              View customer ratings and post official responses.
+            </p>
+          </div>
+
+          <button
+            type="button"
+            className="btn-secondary"
+            onClick={loadReviews}
+          >
+            ↻ Refresh Reviews
+          </button>
+        </div>
+
+        {reviews.length === 0 ? (
+          <p className="empty-table-cell">No reviews submitted yet.</p>
+        ) : (
+          <div className="reviews-list">
+            {reviews.map((review) => (
+              <div key={review.id} className="review-item">
+                <div className="review-meta">
+                  <Rating
+                    value={Number(review.rating) || 0}
+                    precision={0.5}
+                    readOnly
+                    size="small"
+                  />
+                  <span>{review.createdAt || ""}</span>
+                </div>
+
+                {review.comment && (
+                  <p className="review-comment">{review.comment}</p>
+                )}
+
+                {review.ownerReply && (
+                  <p className="owner-reply-display">
+                    <strong>Owner Response:</strong> {review.ownerReply}
+                  </p>
+                )}
+
+                <form
+                  className="reply-form"
+                  onSubmit={(e) => handleReplySubmit(e, review.id)}
+                >
+                  <input
+                    type="text"
+                    className="reply-input"
+                    placeholder="Write a response to this review..."
+                    value={replyDrafts[review.id] ?? ""}
+                    onChange={(e) =>
+                      handleReplyDraftChange(review.id, e.target.value)
+                    }
+                  />
+                  <button
+                    type="submit"
+                    className="btn-save"
+                    disabled={replyingId === review.id}
+                  >
+                    {replyingId === review.id
+                      ? "Posting..."
+                      : review.ownerReply
+                      ? "Update Reply"
+                      : "Post Reply"}
+                  </button>
+                </form>
+              </div>
+            ))}
+          </div>
+        )}
       </section>
     </div>
   );
