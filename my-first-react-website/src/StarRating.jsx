@@ -42,7 +42,7 @@ export default function StarRating() {
 
   return (
     <>
-<Stack direction="row" spacing={2} sx={{ mt: 6 }}>
+<Stack direction="row" spacing={2} sx={{ mt: 3, ml: 4 }}>
   <Button variant="contained" onClick={() => setWriteOpen(true)}>
     Leave a Review
   </Button>
