@@ -283,46 +283,44 @@ function CartDrawer({ isOpen, onClose }) {
                 placeholder="you@example.com"
               />
             </label>
+<div className="cart-promo-section">
+  <span className="cart-promo-label">Promo Code (optional)</span>
+  <div className="cart-promo-row">
+    <input
+      type="text"
+      className="modal-text-input cart-promo-input"
+      value={promoInput}
+      onChange={(e) => setPromoInput(e.target.value.toUpperCase())}
+      placeholder="e.g. STUDENT10"
+      aria-label="Promo Code"
+      disabled={Boolean(appliedPromo) || isApplyingPromo}
+    />
+    {appliedPromo ? (
+      <button
+        type="button"
+        className="cart-promo-btn is-remove"
+        onClick={handleRemovePromo}
+      >
+        Remove
+      </button>
+    ) : (
+      <button
+        type="button"
+        className="cart-promo-btn"
+        onClick={handleApplyPromo}
+        disabled={isApplyingPromo}
+      >
+        {isApplyingPromo ? "..." : "Apply"}
+      </button>
+    )}
+  </div>
 
-            <div className="cart-promo-section">
-              <label className="cart-name-label">
-                <span>Promo Code (optional)</span>
-                <div className="cart-promo-row">
-                  <input
-                    type="text"
-                    className="modal-text-input"
-                    value={promoInput}
-                    onChange={(e) => setPromoInput(e.target.value.toUpperCase())}
-                    placeholder="e.g. STUDENT10"
-                    disabled={Boolean(appliedPromo) || isApplyingPromo}
-                  />
-                  {appliedPromo ? (
-                    <button
-                      type="button"
-                      className="cart-remove-btn"
-                      onClick={handleRemovePromo}
-                    >
-                      Remove
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      className="qty-btn"
-                      onClick={handleApplyPromo}
-                      disabled={isApplyingPromo}
-                    >
-                      {isApplyingPromo ? "..." : "Apply"}
-                    </button>
-                  )}
-                </div>
-              </label>
-
-              {promoMessage && (
-                <p className={`cart-feedback ${promoError ? "is-error" : "is-success"}`}>
-                  {promoMessage}
-                </p>
-              )}
-            </div>
+  {promoMessage && (
+    <p className={`cart-feedback ${promoError ? "is-error" : "is-success"}`}>
+      {promoMessage}
+    </p>
+  )}
+</div>
 
             <div className="cart-footer">
               <div className="cart-subtotal-row">
