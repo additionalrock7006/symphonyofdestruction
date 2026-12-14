@@ -75,6 +75,35 @@ async function ensureReviewsTable() {
 }
 ensureReviewsTable();
 
+// Ensure promo_codes table and order discount columns exist on startup
+async function ensurePromoCodesTable() {
+  try {
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS promo_codes (
+        id SERIAL PRIMARY KEY,
+        code VARCHAR(32) UNIQUE NOT NULL,
+        discount_type VARCHAR(20) NOT NULL CHECK (discount_type IN ('percentage', 'fixed')),
+        discount_value NUMERIC(10, 2) NOT NULL CHECK (discount_value > 0),
+        min_order_amount NUMERIC(10, 2) NOT NULL DEFAULT 0,
+        max_uses INTEGER,
+        times_used INTEGER NOT NULL DEFAULT 0,
+        expires_at TIMESTAMPTZ,
+        is_active BOOLEAN NOT NULL DEFAULT TRUE,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )
+    `);
+
+    await pool.query(`
+      ALTER TABLE orders
+        ADD COLUMN IF NOT EXISTS promo_code VARCHAR(32),
+        ADD COLUMN IF NOT EXISTS discount_amount NUMERIC(10, 2) NOT NULL DEFAULT 0
+    `);
+  } catch (err) {
+    console.error("Failed to ensure promo_codes table/columns:", err);
+  }
+}
+ensurePromoCodesTable();
+
 function mapReviewRow(row) {
   return {
     id: row.id,
@@ -83,6 +112,58 @@ function mapReviewRow(row) {
     ownerReply: row.owner_reply || "",
     createdAt: row.created_at,
     repliedAt: row.replied_at,
+  };
+}
+
+function mapPromoRow(row) {
+  return {
+    id: row.id,
+    code: row.code,
+    discountType: row.discount_type,
+    discountValue: Number(row.discount_value),
+    minOrderAmount: Number(row.min_order_amount),
+    maxUses: row.max_uses === null ? null : Number(row.max_uses),
+    timesUsed: Number(row.times_used),
+    expiresAt: row.expires_at,
+    isActive: Boolean(row.is_active),
+    createdAt: row.created_at,
+  };
+}
+
+function evaluatePromo(promo, subtotal) {
+  const numericSubtotal = Number(subtotal);
+  if (Number.isNaN(numericSubtotal) || numericSubtotal <= 0) {
+    return { valid: false, message: "Subtotal must be greater than 0" };
+  }
+  if (!promo || !promo.is_active) {
+    return { valid: false, message: "Promo code is invalid or inactive" };
+  }
+  if (promo.expires_at && new Date(promo.expires_at) < new Date()) {
+    return { valid: false, message: "Promo code has expired" };
+  }
+  if (promo.max_uses !== null && Number(promo.times_used) >= Number(promo.max_uses)) {
+    return { valid: false, message: "Promo code usage limit reached" };
+  }
+  if (numericSubtotal < Number(promo.min_order_amount)) {
+    return {
+      valid: false,
+      message: `Minimum order of ₱${Number(promo.min_order_amount).toFixed(2)} required`,
+    };
+  }
+
+  const rawDiscount =
+    promo.discount_type === "percentage"
+      ? (numericSubtotal * Number(promo.discount_value)) / 100
+      : Number(promo.discount_value);
+
+  const discountAmount = Number(Math.min(rawDiscount, numericSubtotal).toFixed(2));
+  const finalTotal = Number(Math.max(numericSubtotal - discountAmount, 0).toFixed(2));
+
+  return {
+    valid: true,
+    code: promo.code,
+    discountAmount,
+    finalTotal,
   };
 }
 
@@ -313,10 +394,15 @@ app.post("/api/selections", async (req, res) => {
       client.release();
     }
   } catch (err) {
-    console.error("Failed to save order:", err);
+    console.error("Failed to save order:", {
+      message: err.message,
+      code: err.code,
+      detail: err.detail,
+    });
     return res.status(500).json({ message: "Failed to save order" });
   }
 });
+
 // Public: Send email receipt via Resend
 app.post("/api/orders/receipt", async (req, res) => {
   try {
@@ -325,7 +411,8 @@ app.post("/api/orders/receipt", async (req, res) => {
       return res.status(500).json({ message: "Email service is not configured" });
     }
 
-    const { customerName, customerEmail, subtotal, items } = req.body || {};
+    const { customerName, customerEmail, subtotal, promoCode, discountAmount, items } =
+      req.body || {};
     const email = typeof customerEmail === "string" ? customerEmail.trim() : "";
 
     if (!email || !email.includes("@")) {
@@ -336,10 +423,12 @@ app.post("/api/orders/receipt", async (req, res) => {
       return res.status(400).json({ message: "Order items are required" });
     }
 
-    const computedTotal =
+    const computedSubtotal =
       subtotal !== undefined
         ? Number(subtotal)
         : items.reduce((sum, item) => sum + Number(item.totalPrice || 0), 0);
+    const parsedDiscount = Math.max(Number(discountAmount) || 0, 0);
+    const finalTotal = Math.max(computedSubtotal - parsedDiscount, 0);
 
     const rowsHtml = items
       .map((item) => {
@@ -368,6 +457,15 @@ app.post("/api/orders/receipt", async (req, res) => {
       })
       .join("");
 
+    const discountRowHtml =
+      parsedDiscount > 0
+        ? `
+          <p style="font-size:14px;text-align:right;color:#059669;margin:4px 0;">
+            Discount${promoCode ? ` (${escapeHtml(promoCode)})` : ""}: −₱${parsedDiscount.toFixed(2)}
+          </p>
+        `
+        : "";
+
     const html = `
       <div style="font-family:Arial,sans-serif;max-width:520px;margin:0 auto;color:#111827;">
         <h2>Order Receipt</h2>
@@ -375,8 +473,14 @@ app.post("/api/orders/receipt", async (req, res) => {
         <table style="width:100%;border-collapse:collapse;margin:16px 0;">
           <tbody>${rowsHtml}</tbody>
         </table>
+        ${
+          parsedDiscount > 0
+            ? `<p style="font-size:14px;text-align:right;margin:4px 0;">Subtotal: ₱${Number(computedSubtotal).toFixed(2)}</p>`
+            : ""
+        }
+        ${discountRowHtml}
         <p style="font-size:16px;text-align:right;">
-          <strong>Total: ₱${Number(computedTotal).toFixed(2)}</strong>
+          <strong>Total: ₱${Number(finalTotal).toFixed(2)}</strong>
         </p>
       </div>
     `;
@@ -554,217 +658,6 @@ app.put(
     }
   }
 );
-
-function mapPromoRow(row) {
-  return {
-    id: row.id,
-    code: row.code,
-    discountType: row.discount_type,
-    discountValue: Number(row.discount_value),
-    minOrderAmount: Number(row.min_order_amount),
-    maxUses: row.max_uses === null ? null : Number(row.max_uses),
-    timesUsed: Number(row.times_used),
-    expiresAt: row.expires_at,
-    isActive: Boolean(row.is_active),
-    createdAt: row.created_at,
-  };
-}
-
-function evaluatePromo(promo, subtotal) {
-  const numericSubtotal = Number(subtotal);
-  if (Number.isNaN(numericSubtotal) || numericSubtotal <= 0) {
-    return { valid: false, message: "Subtotal must be greater than 0" };
-  }
-  if (!promo || !promo.is_active) {
-    return { valid: false, message: "Promo code is invalid or inactive" };
-  }
-  if (promo.expires_at && new Date(promo.expires_at) < new Date()) {
-    return { valid: false, message: "Promo code has expired" };
-  }
-  if (promo.max_uses !== null && Number(promo.times_used) >= Number(promo.max_uses)) {
-    return { valid: false, message: "Promo code usage limit reached" };
-  }
-  if (numericSubtotal < Number(promo.min_order_amount)) {
-    return {
-      valid: false,
-      message: `Minimum order of ₱${Number(promo.min_order_amount).toFixed(2)} required`,
-    };
-  }
-
-  const rawDiscount =
-    promo.discount_type === "percentage"
-      ? (numericSubtotal * Number(promo.discount_value)) / 100
-      : Number(promo.discount_value);
-
-  const discountAmount = Number(Math.min(rawDiscount, numericSubtotal).toFixed(2));
-  const finalTotal = Number(Math.max(numericSubtotal - discountAmount, 0).toFixed(2));
-
-  return {
-    valid: true,
-    code: promo.code,
-    discountAmount,
-    finalTotal,
-  };
-}
-
-// Public: Validate promo code before submitting order
-app.post("/api/promo-codes/validate", async (req, res) => {
-  try {
-    const { code, subtotal } = req.body || {};
-    const normalized = typeof code === "string" ? code.trim().toUpperCase() : "";
-
-    if (!normalized) {
-      return res.status(400).json({ valid: false, message: "Enter a promo code" });
-    }
-
-    const result = await pool.query(
-      "SELECT * FROM promo_codes WHERE code = $1",
-      [normalized]
-    );
-
-    const check = evaluatePromo(result.rows[0], subtotal);
-    if (!check.valid) {
-      return res.status(400).json(check);
-    }
-
-    res.json(check);
-  } catch (err) {
-    console.error("Failed to validate promo code:", err);
-    res.status(500).json({ valid: false, message: "Failed to validate promo code" });
-  }
-});
-
-// Owner only: List promo codes
-app.get("/api/promo-codes", requireAuth, requireRole("owner"), async (req, res) => {
-  try {
-    const result = await pool.query("SELECT * FROM promo_codes ORDER BY id DESC");
-    res.json(result.rows.map(mapPromoRow));
-  } catch (err) {
-    console.error("Failed to load promo codes:", err);
-    res.status(500).json({ message: "Failed to load promo codes" });
-  }
-});
-
-// Owner only: Create a promo code
-app.post("/api/promo-codes", requireAuth, requireRole("owner"), async (req, res) => {
-  try {
-    const { code, discountType, discountValue, minOrderAmount, maxUses, expiresAt } =
-      req.body || {};
-    const normalized = typeof code === "string" ? code.trim().toUpperCase() : "";
-    const parsedValue = Number(discountValue);
-
-    if (!normalized) {
-      return res.status(400).json({ message: "Promo code is required" });
-    }
-    if (!["percentage", "fixed"].includes(discountType)) {
-      return res.status(400).json({ message: "discountType must be percentage or fixed" });
-    }
-    if (Number.isNaN(parsedValue) || parsedValue <= 0) {
-      return res.status(400).json({ message: "discountValue must be greater than 0" });
-    }
-    if (discountType === "percentage" && parsedValue > 100) {
-      return res.status(400).json({ message: "Percentage discount cannot exceed 100" });
-    }
-
-    const insertRes = await pool.query(
-      `INSERT INTO promo_codes
-        (code, discount_type, discount_value, min_order_amount, max_uses, expires_at, is_active)
-       VALUES ($1, $2, $3, $4, $5, $6, TRUE)
-       RETURNING *`,
-      [
-        normalized,
-        discountType,
-        parsedValue,
-        minOrderAmount ? Number(minOrderAmount) : 0,
-        maxUses ? Number(maxUses) : null,
-        expiresAt || null,
-      ]
-    );
-
-    res.status(201).json(mapPromoRow(insertRes.rows[0]));
-  } catch (err) {
-    if (err.code === "23505") {
-      return res.status(409).json({ message: "Promo code already exists" });
-    }
-    console.error("Failed to create promo code:", err);
-    res.status(500).json({ message: "Failed to create promo code" });
-  }
-});
-
-// Owner only: Toggle active status
-app.patch("/api/promo-codes/:id/toggle", requireAuth, requireRole("owner"), async (req, res) => {
-  try {
-    const { id } = req.params;
-    const updatedRes = await pool.query(
-      `UPDATE promo_codes
-       SET is_active = NOT is_active
-       WHERE id = $1
-       RETURNING *`,
-      [id]
-    );
-
-    if (updatedRes.rows.length === 0) {
-      return res.status(404).json({ message: "Promo code not found" });
-    }
-
-    res.json(mapPromoRow(updatedRes.rows[0]));
-  } catch (err) {
-    console.error("Failed to toggle promo code:", err);
-    res.status(500).json({ message: "Failed to update promo code" });
-  }
-});
-
-function mapPromoRow(row) {
-  return {
-    id: row.id,
-    code: row.code,
-    discountType: row.discount_type,
-    discountValue: Number(row.discount_value),
-    minOrderAmount: Number(row.min_order_amount),
-    maxUses: row.max_uses === null ? null : Number(row.max_uses),
-    timesUsed: Number(row.times_used),
-    expiresAt: row.expires_at,
-    isActive: Boolean(row.is_active),
-    createdAt: row.created_at,
-  };
-}
-
-function evaluatePromo(promo, subtotal) {
-  const numericSubtotal = Number(subtotal);
-  if (Number.isNaN(numericSubtotal) || numericSubtotal <= 0) {
-    return { valid: false, message: "Subtotal must be greater than 0" };
-  }
-  if (!promo || !promo.is_active) {
-    return { valid: false, message: "Promo code is invalid or inactive" };
-  }
-  if (promo.expires_at && new Date(promo.expires_at) < new Date()) {
-    return { valid: false, message: "Promo code has expired" };
-  }
-  if (promo.max_uses !== null && Number(promo.times_used) >= Number(promo.max_uses)) {
-    return { valid: false, message: "Promo code usage limit reached" };
-  }
-  if (numericSubtotal < Number(promo.min_order_amount)) {
-    return {
-      valid: false,
-      message: `Minimum order of ₱${Number(promo.min_order_amount).toFixed(2)} required`,
-    };
-  }
-
-  const rawDiscount =
-    promo.discount_type === "percentage"
-      ? (numericSubtotal * Number(promo.discount_value)) / 100
-      : Number(promo.discount_value);
-
-  const discountAmount = Number(Math.min(rawDiscount, numericSubtotal).toFixed(2));
-  const finalTotal = Number(Math.max(numericSubtotal - discountAmount, 0).toFixed(2));
-
-  return {
-    valid: true,
-    code: promo.code,
-    discountAmount,
-    finalTotal,
-  };
-}
 
 // Public: Validate promo code before submitting order
 app.post("/api/promo-codes/validate", async (req, res) => {
