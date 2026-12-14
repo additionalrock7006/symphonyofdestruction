@@ -47,9 +47,9 @@ export default function StarRating() {
   spacing={2}
   sx={{
     position: 'sticky',
-    top: 24, // Pins 24px from the top of the viewport when scrolling
+    top: 24,
     ml: 4,
-    zIndex: 10, // Keeps buttons above page content while scrolling
+    zIndex: 10, 
   }}
 >
   <Button variant="contained" onClick={() => setWriteOpen(true)}>
