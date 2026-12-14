@@ -23,7 +23,8 @@
     "nodemailer": "^10.6.7",
     "passport": "^0.7.0",
     "passport-local": "^1.0.0",
-    "pg": "^8.23.1"
+    "pg": "^8.23.1",
+    "resend": "^6.44.0"
   },
   "devDependencies": {
     "dotenv": "^18.0.10",
