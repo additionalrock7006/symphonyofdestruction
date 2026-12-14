@@ -4,14 +4,13 @@ const express = require("express");
 const cors = require("cors");
 const bcrypt = require("bcryptjs");
 const jwt = require("jsonwebtoken");
+const { Resend } = require("resend");
 const { requireAuth, requireRole, SECRET } = require("./views/middlewares/auth.js");
 const { pool, mapMenuRow, mapOrderRow } = require("./db.js");
-const nodemailer = require("nodemailer");
-const { Resend } = require("resend");
-const resend = new Resend(process.env.RESEND_API_KEY);
 
 const app = express();
 const PORT = process.env.PORT || 7001;
+const resend = new Resend(process.env.RESEND_API_KEY);
 
 const allowedOrigins = [
   "http://localhost:5173",
@@ -87,25 +86,12 @@ function mapReviewRow(row) {
   };
 }
 
-const mailer = nodemailer.createTransport({
-  host: process.env.SMTP_HOST,
-  port: Number(process.env.SMTP_PORT || 587),
-  secure: Number(process.env.SMTP_PORT) === 465,
-  auth:
-    process.env.SMTP_USER && process.env.SMTP_PASS
-      ? {
-          user: process.env.SMTP_USER,
-          pass: process.env.SMTP_PASS,
-        }
-      : undefined,
-});
-
 function escapeHtml(str = "") {
   return String(str)
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
+    .replace(/&/g, "&")
+    .replace(/</g, "<")
+    .replace(/>/g, ">")
+    .replace(/"/g, """);
 }
 
 // Health check + DB check
@@ -292,9 +278,14 @@ app.post("/api/selections", async (req, res) => {
   }
 });
 
-// Public: Send email receipt for a completed order
+// Public: Send email receipt via Resend
 app.post("/api/orders/receipt", async (req, res) => {
   try {
+    if (!process.env.RESEND_API_KEY) {
+      console.error("RESEND_API_KEY is not configured");
+      return res.status(500).json({ message: "Email service is not configured" });
+    }
+
     const { customerName, customerEmail, subtotal, items } = req.body || {};
     const email = typeof customerEmail === "string" ? customerEmail.trim() : "";
 
@@ -351,14 +342,19 @@ app.post("/api/orders/receipt", async (req, res) => {
       </div>
     `;
 
-    await mailer.sendMail({
-      from: process.env.RECEIPT_FROM || process.env.SMTP_USER,
+    const { data, error } = await resend.emails.send({
+      from: process.env.RECEIPT_FROM || "onboarding@resend.dev",
       to: email,
       subject: "Your Order Receipt",
       html,
     });
 
-    res.json({ message: "Receipt sent" });
+    if (error) {
+      console.error("Failed to send receipt email via Resend:", error);
+      return res.status(500).json({ message: "Failed to send receipt email" });
+    }
+
+    res.json({ message: "Receipt sent", id: data?.id });
   } catch (err) {
     console.error("Failed to send receipt email:", err);
     res.status(500).json({ message: "Failed to send receipt email" });
@@ -519,83 +515,6 @@ app.put(
     }
   }
 );
-
-app.post("/api/orders/receipt", async (req, res) => {
-  try {
-    const { customerName, customerEmail, subtotal, items } = req.body || {};
-    const email = typeof customerEmail === "string" ? customerEmail.trim() : "";
-
-    if (!email || !email.includes("@")) {
-      return res.status(400).json({ message: "Valid customerEmail is required" });
-    }
-
-    if (!Array.isArray(items) || items.length === 0) {
-      return res.status(400).json({ message: "Order items are required" });
-    }
-
-    const computedTotal =
-      subtotal !== undefined
-        ? Number(subtotal)
-        : items.reduce((sum, item) => sum + Number(item.totalPrice || 0), 0);
-
-    const rowsHtml = items
-      .map((item) => {
-        const qty = Number(item.quantity || 1);
-        const lineTotal = Number(item.totalPrice || 0);
-        const optionsText =
-          item.selections && typeof item.selections === "object"
-            ? Object.entries(item.selections)
-                .filter(([, v]) => v !== undefined && v !== null && v !== "")
-                .map(([k, v]) => `${k}: ${v}`)
-                .join(" • ")
-            : "";
-
-        return `
-          <tr>
-            <td style="padding:8px;border-bottom:1px solid #e5e7eb;">
-              <strong>${escapeHtml(item.itemName || "Item")}</strong> × ${qty}
-              ${optionsText ? `<div style="font-size:12px;color:#6b7280;">${escapeHtml(optionsText)}</div>` : ""}
-              ${item.notes ? `<div style="font-size:12px;color:#6b7280;">Notes: ${escapeHtml(item.notes)}</div>` : ""}
-            </td>
-            <td style="padding:8px;border-bottom:1px solid #e5e7eb;text-align:right;">
-              ₱${lineTotal.toFixed(2)}
-            </td>
-          </tr>
-        `;
-      })
-      .join("");
-
-    const html = `
-      <div style="font-family:Arial,sans-serif;max-width:520px;margin:0 auto;color:#111827;">
-        <h2>Order Receipt</h2>
-        <p>Hi ${escapeHtml(customerName || "there")}, thanks for your order!</p>
-        <table style="width:100%;border-collapse:collapse;margin:16px 0;">
-          <tbody>${rowsHtml}</tbody>
-        </table>
-        <p style="font-size:16px;text-align:right;">
-          <strong>Total: ₱${Number(computedTotal).toFixed(2)}</strong>
-        </p>
-      </div>
-    `;
-
-    const { data, error } = await resend.emails.send({
-      from: process.env.RECEIPT_FROM || "onboarding@resend.dev",
-      to: email,
-      subject: "Your Order Receipt",
-      html,
-    });
-
-    if (error) {
-      console.error("Failed to send receipt email via Resend:", error);
-      return res.status(500).json({ message: "Failed to send receipt email" });
-    }
-
-    res.json({ message: "Receipt sent", id: data?.id });
-  } catch (err) {
-    console.error("Failed to send receipt email:", err);
-    res.status(500).json({ message: "Failed to send receipt email" });
-  }
-});
 
 // Catch-all 404 for unknown /api routes (must stay after all valid /api routes)
 app.use("/api", (req, res) => {
