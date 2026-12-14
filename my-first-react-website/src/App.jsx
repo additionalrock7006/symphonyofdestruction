@@ -17,13 +17,18 @@ function RequireRole({ allowed, children }) {
 
 function App() {
   return (
-  <>
-  <Review />
-    
     <CartProvider>
       <BrowserRouter>
         <Routes>
-          <Route path="/" element={<Book />} />
+          <Route
+            path="/"
+            element={
+              <>
+                <Review />
+                <Book />
+              </>
+            }
+          />
           <Route path="/login" element={<LoginPage />} />
 
           <Route
@@ -46,7 +51,6 @@ function App() {
         </Routes>
       </BrowserRouter>
     </CartProvider>
-  </>
   );
 }
 
