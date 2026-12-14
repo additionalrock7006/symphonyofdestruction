@@ -228,6 +228,7 @@ app.post("/api/selections", async (req, res) => {
       totalPrice,
       notes,
       customerName,
+      promoCode,
     } = req.body;
 
     if (!itemName) {
@@ -247,104 +248,75 @@ app.post("/api/selections", async (req, res) => {
       }
     }
 
-    const id = `ord_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
-    const createdAt = new Date().toISOString();
+    const rawTotal = Number(totalPrice) || 0;
+    let appliedPromo = null;
+    let discountAmount = 0;
 
-    const insertRes = await pool.query(
-      `INSERT INTO orders
-        (id, item_id, item_name, category, selections, unit_price, quantity, total_price, notes, customer_name, completed, created_at)
-       VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7, $8, $9, $10, FALSE, $11)
-       RETURNING *`,
-      [
-        id,
-        itemId ? String(itemId) : null,
-        String(itemName),
-        category || null,
-        JSON.stringify(selections || {}),
-        Number(unitPrice) || 0,
-        Number(quantity) || 1,
-        Number(totalPrice) || 0,
-        notes || "",
-        customerName || "",
-        createdAt,
-      ]
-    );
+    const client = await pool.connect();
+    try {
+      await client.query("BEGIN");
 
-    const order = mapOrderRow(insertRes.rows[0]);
-    res.status(201).json({ message: "Order received", order });
+      if (promoCode) {
+        const normalizedCode = String(promoCode).trim().toUpperCase();
+        const promoRes = await client.query(
+          "SELECT * FROM promo_codes WHERE code = $1 FOR UPDATE",
+          [normalizedCode]
+        );
+        const check = evaluatePromo(promoRes.rows[0], rawTotal);
+        if (!check.valid) {
+          await client.query("ROLLBACK");
+          return res.status(400).json({ message: check.message });
+        }
+
+        appliedPromo = check.code;
+        discountAmount = check.discountAmount;
+
+        await client.query(
+          "UPDATE promo_codes SET times_used = times_used + 1 WHERE id = $1",
+          [promoRes.rows[0].id]
+        );
+      }
+
+      const finalTotal = Number(Math.max(rawTotal - discountAmount, 0).toFixed(2));
+      const id = `ord_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+      const createdAt = new Date().toISOString();
+
+      const insertRes = await client.query(
+        `INSERT INTO orders
+          (id, item_id, item_name, category, selections, unit_price, quantity, total_price, promo_code, discount_amount, notes, customer_name, completed, created_at)
+         VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7, $8, $9, $10, $11, $12, FALSE, $13)
+         RETURNING *`,
+        [
+          id,
+          itemId ? String(itemId) : null,
+          String(itemName),
+          category || null,
+          JSON.stringify(selections || {}),
+          Number(unitPrice) || 0,
+          Number(quantity) || 1,
+          finalTotal,
+          appliedPromo,
+          discountAmount,
+          notes || "",
+          customerName || "",
+          createdAt,
+        ]
+      );
+
+      await client.query("COMMIT");
+      const order = mapOrderRow(insertRes.rows[0]);
+      return res.status(201).json({ message: "Order received", order });
+    } catch (txErr) {
+      await client.query("ROLLBACK");
+      throw txErr;
+    } finally {
+      client.release();
+    }
   } catch (err) {
     console.error("Failed to save order:", err);
-    res.status(500).json({ message: "Failed to save order" });
+    return res.status(500).json({ message: "Failed to save order" });
   }
 });
-
-const { promoCode } = req.body;
-const rawTotal = Number(totalPrice) || 0;
-let appliedPromo = null;
-let discountAmount = 0;
-
-const client = await pool.connect();
-try {
-  await client.query("BEGIN");
-
-  if (promoCode) {
-    const normalizedCode = String(promoCode).trim().toUpperCase();
-    const promoRes = await client.query(
-      "SELECT * FROM promo_codes WHERE code = $1 FOR UPDATE",
-      [normalizedCode]
-    );
-    const check = evaluatePromo(promoRes.rows[0], rawTotal);
-    if (!check.valid) {
-      await client.query("ROLLBACK");
-      return res.status(400).json({ message: check.message });
-    }
-
-    appliedPromo = check.code;
-    discountAmount = check.discountAmount;
-
-    await client.query(
-      "UPDATE promo_codes SET times_used = times_used + 1 WHERE id = $1",
-      [promoRes.rows[0].id]
-    );
-  }
-
-  const finalTotal = Number(Math.max(rawTotal - discountAmount, 0).toFixed(2));
-  const id = `ord_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
-  const createdAt = new Date().toISOString();
-
-  const insertRes = await client.query(
-    `INSERT INTO orders
-      (id, item_id, item_name, category, selections, unit_price, quantity, total_price, promo_code, discount_amount, notes, customer_name, completed, created_at)
-     VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7, $8, $9, $10, $11, $12, FALSE, $13)
-     RETURNING *`,
-    [
-      id,
-      itemId ? String(itemId) : null,
-      String(itemName),
-      category || null,
-      JSON.stringify(selections || {}),
-      Number(unitPrice) || 0,
-      Number(quantity) || 1,
-      finalTotal,
-      appliedPromo,
-      discountAmount,
-      notes || "",
-      customerName || "",
-      createdAt,
-    ]
-  );
-
-  await client.query("COMMIT");
-  const order = mapOrderRow(insertRes.rows[0]);
-  return res.status(201).json({ message: "Order received", order });
-} catch (err) {
-  await client.query("ROLLBACK");
-  console.error("Failed to save order:", err);
-  return res.status(500).json({ message: "Failed to save order" });
-} finally {
-  client.release();
-}
-
 // Public: Send email receipt via Resend
 app.post("/api/orders/receipt", async (req, res) => {
   try {
