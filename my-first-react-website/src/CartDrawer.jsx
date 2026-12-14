@@ -7,6 +7,7 @@ import "./css/CartDrawer.css";
 function CartDrawer({ isOpen, onClose }) {
   const { items, subtotal, updateQuantity, removeFromCart, clearCart } = useCart();
   const [customerName, setCustomerName] = useState("");
+  const [customerEmail, setCustomerEmail] = useState("");
   const [isCheckingOut, setIsCheckingOut] = useState(false);
   const [feedback, setFeedback] = useState("");
 
@@ -16,10 +17,15 @@ function CartDrawer({ isOpen, onClose }) {
     e.preventDefault();
     if (items.length === 0) return;
 
+    const trimmedName = customerName.trim();
+    const trimmedEmail = customerEmail.trim();
+
     setIsCheckingOut(true);
     setFeedback("");
 
     try {
+      const submittedOrders = [];
+
       for (const entry of items) {
         const payload = {
           itemId: entry.itemId,
@@ -30,7 +36,8 @@ function CartDrawer({ isOpen, onClose }) {
           quantity: entry.quantity,
           totalPrice: entry.totalPrice,
           notes: entry.notes,
-          ...(customerName.trim() ? { customerName: customerName.trim() } : {}),
+          ...(trimmedName ? { customerName: trimmedName } : {}),
+          ...(trimmedEmail ? { customerEmail: trimmedEmail } : {}),
         };
 
         const response = await fetch(`${API_BASE_URL}/api/selections`, {
@@ -39,17 +46,45 @@ function CartDrawer({ isOpen, onClose }) {
           body: JSON.stringify(payload),
         });
 
+        const data = await response.json().catch(() => ({}));
         if (!response.ok) {
-          throw new Error(`Failed to submit "${entry.itemName}"`);
+          throw new Error(data.message || `Failed to submit "${entry.itemName}"`);
         }
 
-        // Remove each item as it succeeds so a later failure won't duplicate orders
+        submittedOrders.push(data.order || payload);
         removeFromCart(entry.cartItemId);
+      }
+
+      // Send one combined receipt email if the customer provided an email
+      if (trimmedEmail && submittedOrders.length > 0) {
+        const receiptRes = await fetch(`${API_BASE_URL}/api/orders/receipt`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            customerName: trimmedName,
+            customerEmail: trimmedEmail,
+            subtotal,
+            items: submittedOrders,
+          }),
+        });
+
+        if (!receiptRes.ok) {
+          clearCart();
+          setCustomerName("");
+          setCustomerEmail("");
+          setFeedback("Order sent to the counter, but receipt email could not be sent.");
+          return;
+        }
       }
 
       clearCart();
       setCustomerName("");
-      setFeedback("Order sent to the counter!");
+      setCustomerEmail("");
+      setFeedback(
+        trimmedEmail
+          ? `Order sent to the counter and receipt emailed to ${trimmedEmail}!`
+          : "Order sent to the counter!"
+      );
     } catch (err) {
       setFeedback(`Checkout failed: ${err.message}`);
     } finally {
@@ -151,6 +186,17 @@ function CartDrawer({ isOpen, onClose }) {
                 value={customerName}
                 onChange={(e) => setCustomerName(e.target.value)}
                 placeholder="Your name"
+              />
+            </label>
+
+            <label className="cart-name-label">
+              <span>Email for Receipt (optional)</span>
+              <input
+                type="email"
+                className="modal-text-input"
+                value={customerEmail}
+                onChange={(e) => setCustomerEmail(e.target.value)}
+                placeholder="you@example.com"
               />
             </label>
 
