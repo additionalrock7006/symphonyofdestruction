@@ -56,6 +56,11 @@ function CartDrawer({ isOpen, onClose }) {
       }
 
       // Send one combined receipt email if the customer provided an email
+      console.log("Checkout receipt check:", {
+  API_BASE_URL,
+  trimmedEmail,
+  submittedCount: submittedOrders.length,
+      });
       if (trimmedEmail && submittedOrders.length > 0) {
         const receiptRes = await fetch(`${API_BASE_URL}/api/orders/receipt`, {
           method: "POST",
